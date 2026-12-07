@@ -398,10 +398,17 @@ sleep 2                                           # logged just before the call 
 no_crash 0013
 pass "0002 launch without missing-API errors; 0010 0013 default network $(default_net) at startup, published"
 
-# 0009: leaving the intro asks for VPN consent; cancelling it must show the app's dialog.
-# From 1.106 the intro covers the main view until dismissed, and only the main view asks.
-tap_text "Get Started"
-wait_for 30 "the VPN consent dialog" focused "com.android.vpndialogs/.ConfirmDialog"
+# 0009: the main view asks for VPN consent; cancelling it must show the app's dialog.
+# From 1.106 the intro opens over the main view, and either can win the race at first
+# launch: the main view asks as it composes, or only once "Get Started" returns to it.
+consent_shown() { focused "com.android.vpndialogs/.ConfirmDialog"; }
+consent_or_intro() { consent_shown || ui_has "Get Started"; }
+wait_for 30 "the VPN consent dialog or the intro" consent_or_intro
+sleep 2                                           # let a request already under way show its dialog
+if ! consent_shown; then
+  tap_text "Get Started"
+  wait_for 30 "the VPN consent dialog" consent_shown
+fi
 tap_text Cancel                                   # this dialog ignores the back key
 wait_log "0009 consent denial handled" "VpnPermission: Permission was denied by the user"
 wait_for 15 "0009 'VPN permission needed' dialog" ui_has "VPN permission needed"
@@ -415,7 +422,7 @@ pass "0010 0013 data off/on: default network $old -> $(default_net), published"
 # 0001 + 0003: grant consent through appops (what the dialog's OK does), then start the
 # login flow, which runs IPNService as a foreground service with its notification.
 adb shell appops set "$PKG" ACTIVATE_VPN allow
-tap_text Connect
+tap_text Connect "Get Started"                    # the intro is still up if consent came first
 wait_for 30 "0001/0003 IPNService in the foreground" ipn_foreground
 no_crash "0001/0003"        # a crash right after the service went foreground
 pass "0001 0003 IPNService is foreground"
