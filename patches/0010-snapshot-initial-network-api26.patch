@@ -1,5 +1,5 @@
 diff --git a/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt b/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
-index aaba1cc..f4201ab 100644
+index 13d872c..07b77ea 100644
 --- a/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
 +++ b/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
 @@ -7,6 +7,7 @@ import android.net.LinkProperties
@@ -10,7 +10,7 @@ index aaba1cc..f4201ab 100644
  import android.util.Log
  import com.tailscale.ipn.util.TSLog
  import java.util.concurrent.locks.ReentrantLock
-@@ -95,6 +96,22 @@ object NetworkChangeCallback {
+@@ -101,6 +102,23 @@ object NetworkChangeCallback {
  
              TSLog.d(TAG, "onAvailable: network $network")
  
@@ -18,10 +18,11 @@ index aaba1cc..f4201ab 100644
 +            // onCapabilitiesChanged/onLinkPropertiesChanged are guaranteed from O.
 +            // The empty placeholder below then never gains INTERNET, so no default
 +            // network is picked and DNS falls back to Google. Read the current
-+            // state directly instead (API 21).
++            // state directly instead (API 21). Null link properties stay null, which
++            // maybeUpdateDNSConfig treats as pending, as upstream does.
 +            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
 +              val caps = connectivityManager.getNetworkCapabilities(network) ?: NetworkCapabilities()
-+              val props = connectivityManager.getLinkProperties(network) ?: LinkProperties()
++              val props = connectivityManager.getLinkProperties(network)
 +              lock.withLock {
 +                activeNetworks[network] = NetworkInfo(caps, props)
 +                recomputeDefaultNetworkLocked("onAvailable")
@@ -31,5 +32,5 @@ index aaba1cc..f4201ab 100644
 +            }
 +
              lock.withLock {
-               activeNetworks[network] = NetworkInfo(NetworkCapabilities(), LinkProperties())
+               activeNetworks[network] = NetworkInfo(NetworkCapabilities(), null)
                recomputeDefaultNetworkLocked("onAvailable")

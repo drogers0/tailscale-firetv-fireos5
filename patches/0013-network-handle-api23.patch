@@ -1,0 +1,18 @@
+diff --git a/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt b/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
+index 07b77ea..d9cf2ac 100644
+--- a/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
++++ b/android/src/main/java/com/tailscale/ipn/NetworkChangeCallback.kt
+@@ -270,7 +270,12 @@ object NetworkChangeCallback {
+     TSLog.d(TAG, "$why: updated network config for iface=${next.interfaceName}")
+     Libtailscale.onAndroidNetworkChanged(
+         next.interfaceName,
+-        next.network?.networkHandle ?: 0L,
++        // Network.getNetworkHandle() is API 23. Libtailscale only compares handles and reads 0
++        // as offline, so below 23 pass hashCode() (netId * 11): nonzero and unique per network.
++        next.network?.let {
++          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) it.networkHandle
++          else it.hashCode().toLong()
++        } ?: 0L,
+         next.gateway,
+         next.dnsConfig,
+     )

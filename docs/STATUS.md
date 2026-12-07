@@ -1,10 +1,12 @@
 # Status — WORKING
 
-Last updated 2026-11-03.
+Last updated 2026-12-07.
 
 The Tailscale release pinned in `scripts/build.sh` (`PINNED_REF`) builds for **Fire OS 5 /
 Android 5.1 / API 22** with compatibility patches and passes tiers 0-2 in CI. Device-verified
-on 1.98.8, where it **routes traffic through an exit node**; 1.104.5 also passed tier 3.
+on 1.98.8, where it **routes traffic through an exit node**. On the emulator, 1.104.5 passed
+tier 3, and so did 1.106.4 with its emulator-to-host ping skipped: the test tailnet's policy
+now blocks that ping, which fails on 1.104.5 too.
 
 ---
 
@@ -86,11 +88,19 @@ if any does not.
 | 0010 | read the initial network state in `NetworkChangeCallback.onAvailable` | 26 | Substitute |
 | 0011 | `Notification.Builder(Context, String)` in `StartVPNWorker` → `NotificationCompat` | 26 | Substitute |
 | 0012 | drop the debug-only `integration.LOGIN` broadcast (exported, no permission) | — | Security fix |
+| 0013 | `Network.getNetworkHandle` in `NetworkChangeCallback` → `hashCode()` (netId × 11) below 23; uses 0010's `Build` import | 23 | Substitute |
+| 0014 | eight AndroidX libraries (the Compose BOM among them), Coil and Vico pinned to their newest API-22 releases | 23-24 | Substitute |
+| 0015 | upstream's ping chart ported to Vico 2.3.6's API | 23 | Substitute |
 
 Upstream runs at minSdk 26, so the guards and older-API fallbacks these devices need were
-dropped over time; 0001-0004, 0007 and 0009-0011 restore them. The rest are not that:
-**0005** works around a platform bug Google fixed at API 24, **0008** adds what upstream gets
-from always-on VPN, and **0012** is a security fix for this repo's debug builds.
+dropped over time; 0001-0004, 0007 and 0009-0011 restore them, and 0013 adds one to new
+API-23 code. The rest are not that: **0005** works around a platform bug Google fixed at
+API 24, **0008** adds what upstream gets from always-on VPN, **0012** is a security fix for
+this repo's debug builds, and **0014** and **0015** keep the libraries on releases that still
+run at API 22 (below).
+
+Upstream's launcher shortcuts (from 1.106, API 25) need no patch: below API 25 the launcher
+ignores them, and their `AutomationActivity` still takes `CONNECT_VPN` and `DISCONNECT_VPN`.
 
 Netmap disk caching is off, as upstream ships it: the native library is built with
 upstream's `GOMOBILE_BUILD_TAGS`.
@@ -127,7 +137,31 @@ and logs `failed to process IPN notification`.
 
 Upstream never meets this — it ships minSdk 26, above the API 24 fix. kotlinx.serialization
 became exposed only in 1.5.0, when `CharsetReader` was added as an optimization; Tailscale
-pins 1.6.3.
+pins 1.12.0.
+
+### 0014 and 0015 — the library floor
+
+From 1.106 upstream uses library releases that declare minSdk 23 or 24, so they may call
+those APIs without a version check: Compose BOM 2026.09, core 1.19, activity 1.13, lifecycle
+2.11, fragment 1.9, browser 1.10, navigation 2.10, WorkManager 2.12, Coil 3.6 and Vico 3. For
+example, core 1.19's `ContextCompat.getSystemService` calls `Context.getSystemService(Class)`
+(API 23) directly, so forcing them past the manifest merger builds an APK that fails on API 22.
+
+0014 pins each of those to its newest release that still declares minSdk 21-22. Compose BOM
+2025.11.01 is Compose 1.9.5 with material3 1.4.0, the material3 upstream ships. No upstream
+source needed changing for the older libraries except the ping chart: every Vico 3 release
+needs Compose 1.10+, so 0015 ports upstream's chart to Vico 2.3.6 with the same settings
+(range, layer padding, gradient fill, cubic line, axes, their label padding and formats). Vico
+2 fixes a chart at 200 dp where Vico 3 gives the plot 192 dp and adds the axes, so 0015 sizes
+the chart from its axis labels' font metrics to give the plot 192 dp. Vico 2's labels keep
+their font padding, so the axes, and the chart, come out 3-4 dp taller.
+
+What is missing is whatever the newer library releases fixed or added; no user-visible
+difference is known.
+
+A bump that changes a `[versions]` line in or next to 0014's pins stops at 0014 in tier 0,
+and one that changes `PingView.kt` stops at 0015; see
+[RELEASING.md](RELEASING.md#when-the-bot-cannot-bump).
 
 ### 0004 — the connectivity fix
 
@@ -152,10 +186,6 @@ adb shell am broadcast -a com.tailscale.ipn.USE_EXIT_NODE \
 > The name must match `displayName` (`ComputedName ?: Name`) **exactly** — for a shared
 > node that is the full FQDN, not the short hostname. A mismatch fails silently apart from
 > a notification.
-
-> [!CAUTION]
-> Clear an exit node in the UI, never with this broadcast minus `exitNode`: see the
-> poison-pill gotcha below.
 
 Routes only take effect once the tunnel is re-established, so reconnect afterwards:
 
@@ -238,30 +268,26 @@ see netmap, DERP, `wgcfg` and socket-binding activity. Kotlin crashes still go t
 A WorkManager job that crashes the app is persisted and re-run on **every** start, so one bad
 broadcast becomes a crash loop.
 
-A `USE_EXIT_NODE` broadcast **with no `exitNode`** does this through upstream's
-`UseExitNodeWorker`, which has two bugs on any API level. Documented, intentionally not patched:
+Up to 1.104, a `USE_EXIT_NODE` broadcast **with no `exitNode`** did this through upstream's
+`UseExitNodeWorker`: the worker never finished, and, run before libtailscale had started, it
+crashed on an uninitialized LocalAPI reference. Upstream fixed both in 1.106 (#848: the worker
+completes; #900: each LocalAPI request starts the backend if needed). Verified on the API 22
+emulator at 1.106.4: an empty broadcast before the first launch ends `Worker result SUCCESS`,
+and the next boot is clean.
 
-- It never finishes: after its prefs edit it joins a bare `Job()` that nothing completes, so
-  WorkManager keeps the job and re-runs it at the next boot.
-- Run before the app has started libtailscale, with no exit node named, it calls the LocalAPI
-  before `Request.app` is set and the process dies (`UninitializedPropertyAccessException`).
-
-Together they crash the app at **every** later boot; on the API 22 emulator it crashed on each of
-three boots. A named exit node also hangs, but finds no netmap at the next boot and fails
-cleanly.
-
-Clear the jobs without losing the login. The `sh -c` matters: without it the device shell
-expands the glob as the shell user, which cannot list the app's files, and nothing is deleted.
+If a job does crash-loop, clear the jobs without losing the login. The `sh -c` matters: without
+it the device shell expands the glob as the shell user, which cannot list the app's files, and
+nothing is deleted.
 
 ```sh
 adb shell am force-stop com.tailscale.ipn
 adb shell "run-as com.tailscale.ipn sh -c 'rm -f databases/androidx.work.workdb*'"
 ```
 
-`files/profile-data` holds the login and is untouched. Verified on the API 22 emulator: after
-three crashing boots, two clean ones. Clearing the app's data (`adb shell pm clear
-com.tailscale.ipn`) or uninstalling also removes the jobs, but logs out; an `adb install -r`
-over the top keeps them.
+`files/profile-data` holds the login and is untouched. Verified on the API 22 emulator at
+1.104.5: after an empty broadcast had crashed three boots, two clean ones. Clearing the app's
+data (`adb shell pm clear com.tailscale.ipn`) or uninstalling also removes the jobs, but logs
+out; an `adb install -r` over the top keeps them.
 
 ## Device under test
 

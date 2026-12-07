@@ -1,0 +1,225 @@
+diff --git a/android/src/main/java/com/tailscale/ipn/ui/view/PingView.kt b/android/src/main/java/com/tailscale/ipn/ui/view/PingView.kt
+index 2b80be7..a0e2a4e 100644
+--- a/android/src/main/java/com/tailscale/ipn/ui/view/PingView.kt
++++ b/android/src/main/java/com/tailscale/ipn/ui/view/PingView.kt
+@@ -4,6 +4,8 @@
+ package com.tailscale.ipn.ui.view
+ 
+ // TODO(angott): must mention usage of com.patrykandpatrick.vico library in LICENSES
++import android.graphics.Paint
++import android.graphics.Typeface
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.SizeTransform
+ import androidx.compose.animation.fadeIn
+@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+@@ -35,11 +36,11 @@ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.alpha
+-import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.toArgb
++import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+@@ -48,31 +49,39 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
+ import androidx.lifecycle.viewmodel.compose.viewModel
+ import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+-import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+-import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+ import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
+ import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisLabelComponent
+-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianLayerRangeProvider
+-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
+-import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
+-import com.patrykandpatrick.vico.compose.cartesian.layer.CartesianLayerPadding
+-import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
++import com.patrykandpatrick.vico.compose.cartesian.axis.rememberBottom
++import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
++import com.patrykandpatrick.vico.compose.cartesian.cartesianLayerPadding
++import com.patrykandpatrick.vico.compose.cartesian.layer.point
+ import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
+ import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+ import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
+ import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+-import com.patrykandpatrick.vico.compose.common.Fill
+-import com.patrykandpatrick.vico.compose.common.Insets
+ import com.patrykandpatrick.vico.compose.common.component.rememberShapeComponent
++import com.patrykandpatrick.vico.compose.common.fill
++import com.patrykandpatrick.vico.compose.common.insets
++import com.patrykandpatrick.vico.core.cartesian.axis.HorizontalAxis
++import com.patrykandpatrick.vico.core.cartesian.axis.VerticalAxis
++import com.patrykandpatrick.vico.core.cartesian.data.CartesianChartModelProducer
++import com.patrykandpatrick.vico.core.cartesian.data.CartesianLayerRangeProvider
++import com.patrykandpatrick.vico.core.cartesian.data.CartesianValueFormatter
++import com.patrykandpatrick.vico.core.cartesian.data.lineSeries
++import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
++import com.patrykandpatrick.vico.core.common.shader.ShaderProvider
++import com.patrykandpatrick.vico.core.common.shape.CorneredShape
+ import com.tailscale.ipn.R
+ import com.tailscale.ipn.ui.model.Tailcfg
+ import com.tailscale.ipn.ui.theme.AppTheme
+ import com.tailscale.ipn.ui.util.ConnectionMode
+ import com.tailscale.ipn.ui.viewModel.PingViewModel
+ import java.text.DecimalFormat
++import java.text.DecimalFormatSymbols
++import java.util.Locale
+ import kotlinx.coroutines.runBlocking
+ 
++// Upstream's chart on Vico 2.3.6: Vico 3 declares minSdk 23 and needs Compose 1.10+ (minSdk 23).
+ @Composable
+ fun PingView(model: PingViewModel = viewModel()) {
+   val connectionMode: ConnectionMode by
+@@ -87,7 +96,7 @@ fun PingView(model: PingViewModel = viewModel()) {
+   LaunchedEffect(pingValues) {
+     modelProducer.runTransaction {
+       if (pingValues.isNotEmpty()) {
+-        lineModel {
++        lineSeries {
+           series(
+               x = pingValues.indices.map { it + 1 },
+               y = pingValues,
+@@ -206,9 +215,9 @@ private fun PingChart(
+ ) {
+   val circlePoint =
+       rememberShapeComponent(
+-          shape = CircleShape,
+-          fill = Fill(MaterialTheme.colorScheme.background),
+-          strokeFill = Fill(MaterialTheme.colorScheme.surfaceTint),
++          shape = CorneredShape.Pill,
++          fill = fill(MaterialTheme.colorScheme.background),
++          strokeFill = fill(MaterialTheme.colorScheme.surfaceTint),
+           strokeThickness = 2.dp,
+       )
+ 
+@@ -222,27 +231,24 @@ private fun PingChart(
+   val lineProvider =
+       LineCartesianLayer.LineProvider.series(
+           LineCartesianLayer.rememberLine(
+-              fill = LineCartesianLayer.LineFill.single(Fill(MaterialTheme.colorScheme.primary)),
++              fill = LineCartesianLayer.LineFill.single(fill(MaterialTheme.colorScheme.primary)),
+               areaFill =
+                   LineCartesianLayer.AreaFill.single(
+-                      Fill(
+-                          Brush.verticalGradient(
+-                              colors =
+-                                  listOf(
+-                                      MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+-                                      MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+-                                  )
++                      fill(
++                          ShaderProvider.verticalGradient(
++                              MaterialTheme.colorScheme.primary.copy(alpha = 0.5f).toArgb(),
++                              MaterialTheme.colorScheme.primary.copy(alpha = 0f).toArgb(),
+                           )
+                       )
+                   ),
+               pointProvider =
+                   LineCartesianLayer.PointProvider.single(
+-                      LineCartesianLayer.Point(
++                      LineCartesianLayer.point(
+                           component = circlePoint,
+                           size = 10.dp,
+                       )
+                   ),
+-              interpolator = remember { LineCartesianLayer.Interpolator.cubic() },
++              pointConnector = remember { LineCartesianLayer.PointConnector.cubic() },
+           )
+       )
+ 
+@@ -257,37 +263,62 @@ private fun PingChart(
+           itemPlacer = remember { VerticalAxis.ItemPlacer.count(count = { 5 }) },
+           label =
+               rememberAxisLabelComponent(
+-                  style =
+-                      TextStyle(
+-                          color = MaterialTheme.colorScheme.secondary,
+-                          fontFamily = FontFamily.Monospace,
+-                          fontSize = 12.sp,
+-                      ),
+-                  padding = Insets(end = 8.dp),
++                  color = MaterialTheme.colorScheme.secondary,
++                  typeface = Typeface.MONOSPACE,
++                  textSize = 12.sp,
++                  padding = insets(end = 8.dp),
+               ),
+           guideline =
+               rememberAxisGuidelineComponent(
+-                  fill = Fill(MaterialTheme.colorScheme.secondaryContainer),
++                  fill = fill(MaterialTheme.colorScheme.secondaryContainer),
+               ),
+       )
+ 
+   val horizontalAxis =
+       HorizontalAxis.rememberBottom(
+-          itemPlacer = remember { HorizontalAxis.ItemPlacer.segmented(shiftExtremeLines = false) }
++          // Vico 3's default label padding; Vico 2's vertical default is 2.dp.
++          label = rememberAxisLabelComponent(padding = insets(horizontal = 4.dp, vertical = 4.dp)),
++          // Vico 3's default formatter: ASCII digits whatever the locale.
++          valueFormatter =
++              remember {
++                CartesianValueFormatter.decimal(
++                    DecimalFormat("#.##;−#.##", DecimalFormatSymbols(Locale.ROOT))
++                )
++              },
++          itemPlacer = remember { HorizontalAxis.ItemPlacer.segmented(shiftExtremeLines = false) },
+       )
+ 
+   // Each interval is 40.dp spacing + 10.dp point diameter.
+   // Reserve half at each edge and cancel Vico's built-in 5.dp point-radius padding.
+   val layerPadding =
+-      CartesianLayerPadding(
++      cartesianLayerPadding(
+           scalableStart = 25.dp,
+           scalableEnd = 25.dp,
+           unscalableStart = (-5).dp,
+           unscalableEnd = (-5).dp,
+       )
+ 
++  // Vico 3 gives the plot 192.dp and adds the axes; Vico 2 fixes the whole chart at 200.dp.
++  // Size the chart so the plot gets 192.dp: add the bottom axis (a label with 4.dp padding
++  // above and below, a 1.dp line, a 4.dp tick) and the half start-axis label above the plot.
++  val density = LocalDensity.current
++  val chartHeight =
++      remember(density) {
++        with(density) {
++          fun labelLine(typeface: Typeface) =
++              Paint(Paint.ANTI_ALIAS_FLAG)
++                  .apply {
++                    this.typeface = typeface
++                    textSize = 12.sp.toPx()
++                  }
++                  .fontMetricsInt
++                  .let { (it.bottom - it.top).toDp() }
++          192.dp + labelLine(Typeface.DEFAULT) + 13.dp + (labelLine(Typeface.MONOSPACE) + 1.dp) / 2
++        }
++      }
++
+   CartesianChartHost(
+-      modifier = modifier,
++      modifier = modifier.height(chartHeight),
+       chart =
+           rememberCartesianChart(
+               rememberLineCartesianLayer(
+@@ -315,7 +346,7 @@ private fun PingChartPreview() {
+       // Previews need chart data populated synchronously.
+       runBlocking {
+         producer.runTransaction {
+-          lineModel {
++          lineSeries {
+             series(
+                 x = pingValues.indices.map { it + 1 },
+                 y = pingValues,

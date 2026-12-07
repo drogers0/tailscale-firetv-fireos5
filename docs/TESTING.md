@@ -28,16 +28,18 @@ and keeps its logs in `.build/emu-test/`.
 |---|---|---|
 | 0007 | 2 | desugared `j$.time` classes are in the dex |
 | 0011 | 2 | `CONNECT_VPN` before any launch (logged out, no consent) runs `StartVPNWorker` as expedited work in WorkManager's foreground service and posts the "open Tailscale" notification |
-| 0002, 0010 | 2 | launch with no missing-API error; a default network is picked at startup |
+| 0002, 0010, 0013 | 2 | launch with no missing-API error; a default network is picked at startup and published to libtailscale |
 | 0009 | 2 | denying VPN consent shows "VPN permission needed", with no crash |
-| 0010 | 2 | mobile data off and on moves the default network |
+| 0010, 0013 | 2 | mobile data off and on moves the default network; a second network's publication to libtailscale is logged and the app survives the call (0013's `getNetworkHandle` substitute) |
 | 0001, 0003 | 2 | `IPNService` runs in the foreground |
 | 0008 | 2 | a reboot while logged out: `BootReceiver` stays disconnected, no tunnel |
+| 0014 | 2-3 | every tier 2-3 check runs on the pinned libraries |
 | (login) | 3 | an auth key logs in; state `Running`; a `tun` interface has a tailnet address |
 | 0004 | 3 | sockets are protected (`VpnService.protect(fd=…) -> true`, never `false`); the host pings the emulator and the emulator pings the host |
 | 0005 | 3 | the first `PeersChanged` update, which carries every peer, decodes (the debug build logs it), and the emulator's own address is in its peer list |
 | 0007 | 3 | a node's details show a formatted key expiry (`java.time` at runtime) |
-| 0010 | 3 | mobile data off and on while connected: a new default network, the tunnel still works |
+| 0015 | 3 | pinging the host from its details page shows a reply and draws the chart (Vico 2) without a crash; a screenshot is attempted |
+| 0010, 0013 | 3 | mobile data off and on while connected: a new default network, published to libtailscale; the tunnel still works |
 | 0008 | 3 | a reboot while connected brings the tunnel back without opening the app; a disconnect followed by a reboot stays down |
 
 Every wait also fails fast on a crash, a native fatal signal, a failed worker, a dropped IPN
@@ -49,7 +51,21 @@ Known gaps:
 - **0007** at tier 2 is static, because its `java.time` calls need a netmap. Tier 3 runs them by
   opening the details of a node whose key expires; tagged nodes, like the emulator, never expire.
 - **0009** relies on a fresh install having no VPN consent, rather than revoking it.
-- **No tier sends `USE_EXIT_NODE`:** an upstream bug; see STATUS, "Gotcha: poison-pill work items".
+- **The emulator-to-host ping (0004) is blocked by the test tailnet's policy.** It fails on
+  1.104.5 too; 1.106.4's tier 3 ran with that one check skipped. Let `tag:fireos-ci` reach the
+  host (see "Tier 3" below) to restore it.
+- **No tier opens upstream's `AutomationActivity`** (launcher shortcuts and automation intents,
+  new in 1.106). It uses no API above 22; the release checklist does not cover it either.
+- **No tier sends `USE_EXIT_NODE`:** no patch changes its code. Upstream fixed the crash loop
+  an empty one caused in 1.106; checked by hand on the API 22 emulator (STATUS, "Gotcha:
+  poison-pill work items").
+- **0015's chart is checked for crashes, not looks:** tier 3 saves a screenshot but does not
+  compare it. The release checklist covers rendering on the device.
+- **0014 is exercised only on the screens tiers 2-3 open.** Images and most navigation routes
+  are not opened; the release checklist's D-pad navigation covers the rest.
+- **Plain JAR libraries are not checked statically.** The manifest merger and NewApi lint see
+  only AAR minSdk and app code, so an API 23+ call inside kotlinx or zxing would surface only
+  at runtime, in tiers 2-3.
 - **0005 at tier 3.** The first `PeersChanged` update carries every peer (12, plus the node
   itself, on the tailnet used so far), which may stay under 16 KB, and tier 3 then proves only
   that decoding works. The build-time guard against stream decodes covers the call sites; the release checklist
@@ -57,15 +73,18 @@ Known gaps:
 - **NewApi lint is blind inside `@RequiresApi(TIRAMISU)` functions** (upstream's
   `MainActivity.onCreate` and `SearchView`): lint treats their bodies as running at API 33.
   `onCreate` is called only by the system, so none of its body (all of `setContent`) is linted.
-  - Audit at 1.104.5: the only new `onCreate` code is the deep-link wiring, which is linted
-    where it is defined. `SearchView`'s API-33 `OnBackInvokedCallback` is reachable only behind
-    `MainView.kt`'s `SDK_INT >= TIRAMISU` gate.
+  - Audit at 1.106.4: the new `onCreate` code is `enableEdgeToEdge()` (AndroidX, which checks
+    the API level itself), type-safe navigation routes and per-screen data sources; none calls
+    a framework API directly. `SearchView`'s only change is a type-safe route, and its API-33
+    `OnBackInvokedCallback` is still reachable only behind `MainView.kt`'s
+    `SDK_INT >= TIRAMISU` gate.
   - Tier 2 launches `MainActivity` and is the backstop. Re-check both on every rebase.
 
 ## Tier 3
 
 - **The host must be on the tailnet** (`tailscale ip -4`). On macOS, set `TAILSCALE` to the
-  app's CLI if `tailscale` is not on `PATH`. The checks ping the emulator from the host.
+  app's CLI if `tailscale` is not on `PATH`. The host and the emulator ping each other, and the
+  host must be in the emulator's peer list (0015).
 - **Some node with an expiring key must be visible:** this machine (the default for your own
   devices), or a peer. Otherwise the run stops before boot and says so.
 - **macOS:** firewall stealth mode drops ICMP, which fails the emulator-to-host ping.
@@ -115,6 +134,7 @@ On a Fire TV Stick (Fire OS 5), with the draft release's APK
       and Wi-Fi off/on fixes it, reboot again: once is upstream's boot race (STATUS, "Patches");
       every time blocks the release, because 0008 then leaves apps offline after every boot.
 - [ ] A disconnect followed by a reboot stays down.
+- [ ] Ping a peer from its details page: the chart draws one point per reply (0015).
 - [ ] `logcat` has no `failed to process IPN notification` and no `Bad position` (0005 on a
       real tailnet's peer list).
 
