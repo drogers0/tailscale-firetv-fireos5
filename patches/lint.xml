@@ -6,7 +6,7 @@
     <issue id="NewApi">
         <!-- Public at API 30 but present as an @hide public constructor on API 22 and up:
              reached through 0010's `?: NetworkCapabilities()` fallback and upstream's own
-             placeholder in NetworkChangeCallback.onAvailable (API 26-29 there). -->
+             placeholder in NetworkChangeCallback.onAvailable. -->
         <ignore regexp="android\.net\.NetworkCapabilities\(\)" />
     </issue>
 </lint>

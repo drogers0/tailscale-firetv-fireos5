@@ -14,8 +14,8 @@ Tracks Tailscale's current stable release, patched to run at API 22. Each
 ## Status — working
 
 Verified on a Fire TV Stick 2nd gen (`AFTT`), Fire OS 5.2.9.5, on 1.98.8. On the API 22
-emulator, 1.104.5 passed tiers 0-3, and 1.106.4 all but a ping the test tailnet's policy
-blocks (see [STATUS.md](docs/STATUS.md)).
+emulator, 1.104.5 and 1.106.4 passed tiers 0-3, 1.106.4 with one check skipped; see
+[STATUS.md](docs/STATUS.md).
 
 | | |
 |---|---|

@@ -4,9 +4,9 @@ Last updated 2026-12-07.
 
 The Tailscale release pinned in `scripts/build.sh` (`PINNED_REF`) builds for **Fire OS 5 /
 Android 5.1 / API 22** with compatibility patches and passes tiers 0-2 in CI. Device-verified
-on 1.98.8, where it **routes traffic through an exit node**. On the emulator, 1.104.5 passed
-tier 3, and so did 1.106.4 with its emulator-to-host ping skipped: the test tailnet's policy
-now blocks that ping, which fails on 1.104.5 too.
+on 1.98.8, where it **routes traffic through an exit node**. On the emulator, 1.104.5 and
+1.106.4 passed tier 3; 1.106.4 without the emulator-to-host ping, which the test tailnet's
+policy blocked.
 
 ---
 
@@ -88,8 +88,8 @@ if any does not.
 | 0010 | read the initial network state in `NetworkChangeCallback.onAvailable` | 26 | Substitute |
 | 0011 | `Notification.Builder(Context, String)` in `StartVPNWorker` → `NotificationCompat` | 26 | Substitute |
 | 0012 | drop the debug-only `integration.LOGIN` broadcast (exported, no permission) | — | Security fix |
-| 0013 | `Network.getNetworkHandle` in `NetworkChangeCallback` → `hashCode()` (netId × 11) below 23; uses 0010's `Build` import | 23 | Substitute |
-| 0014 | eight AndroidX libraries (the Compose BOM among them), Coil and Vico pinned to their newest API-22 releases | 23-24 | Substitute |
+| 0013 | `Network.getNetworkHandle` in `NetworkChangeCallback` → `hashCode()` (netId × 11) below 23 | 23 | Substitute |
+| 0014 | libraries pinned to their newest API-22 releases (a `.pins` file `build.sh` applies, not a patch) | 23-24 | Substitute |
 | 0015 | upstream's ping chart ported to Vico 2.3.6's API | 23 | Substitute |
 
 Upstream runs at minSdk 26, so the guards and older-API fallbacks these devices need were
@@ -139,7 +139,7 @@ Upstream never meets this — it ships minSdk 26, above the API 24 fix. kotlinx.
 became exposed only in 1.5.0, when `CharsetReader` was added as an optimization; Tailscale
 pins 1.12.0.
 
-### 0014 and 0015 — the library floor
+### 0014 and 0015: the library floor
 
 From 1.106 upstream uses library releases that declare minSdk 23 or 24, so they may call
 those APIs without a version check: Compose BOM 2026.09, core 1.19, activity 1.13, lifecycle
@@ -150,18 +150,13 @@ example, core 1.19's `ContextCompat.getSystemService` calls `Context.getSystemSe
 0014 pins each of those to its newest release that still declares minSdk 21-22. Compose BOM
 2025.11.01 is Compose 1.9.5 with material3 1.4.0, the material3 upstream ships. No upstream
 source needed changing for the older libraries except the ping chart: every Vico 3 release
-needs Compose 1.10+, so 0015 ports upstream's chart to Vico 2.3.6 with the same settings
-(range, layer padding, gradient fill, cubic line, axes, their label padding and formats). Vico
-2 fixes a chart at 200 dp where Vico 3 gives the plot 192 dp and adds the axes, so 0015 sizes
-the chart from its axis labels' font metrics to give the plot 192 dp. Vico 2's labels keep
-their font padding, so the axes, and the chart, come out 3-4 dp taller.
+needs Compose 1.10+, so 0015 ports upstream's chart to Vico 2.3.6 with the same settings.
 
-What is missing is whatever the newer library releases fixed or added; no user-visible
-difference is known.
+What is missing is whatever the newer library releases fixed or added. The only known visible
+difference is that the ping chart is a few dp taller.
 
-A bump that changes a `[versions]` line in or next to 0014's pins stops at 0014 in tier 0,
-and one that changes `PingView.kt` stops at 0015; see
-[RELEASING.md](RELEASING.md#when-the-bot-cannot-bump).
+A bump that moves a pinned library stops tier 0 at 0014, and one that changes `PingView.kt`
+stops it at 0015; see [RELEASING.md](RELEASING.md#when-the-bot-cannot-bump).
 
 ### 0004 — the connectivity fix
 
@@ -270,10 +265,9 @@ broadcast becomes a crash loop.
 
 Up to 1.104, a `USE_EXIT_NODE` broadcast **with no `exitNode`** did this through upstream's
 `UseExitNodeWorker`: the worker never finished, and, run before libtailscale had started, it
-crashed on an uninitialized LocalAPI reference. Upstream fixed both in 1.106 (#848: the worker
-completes; #900: each LocalAPI request starts the backend if needed). Verified on the API 22
-emulator at 1.106.4: an empty broadcast before the first launch ends `Worker result SUCCESS`,
-and the next boot is clean.
+crashed on an uninitialized LocalAPI reference. Upstream fixed both in 1.106 (tailscale-android
+#848 and #900). Verified on the API 22 emulator at 1.106.4: an empty broadcast before the first
+launch ends `Worker result SUCCESS`, and the next boot is clean.
 
 If a job does crash-loop, clear the jobs without losing the login. The `sh -c` matters: without
 it the device shell expands the glob as the shell user, which cannot list the app's files, and

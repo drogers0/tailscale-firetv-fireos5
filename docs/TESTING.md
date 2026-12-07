@@ -8,7 +8,7 @@ end needs hardware.
 
 | Tier | What it catches | Runs | Command |
 |---|---|---|---|
-| 0 | a patch that no longer applies, shellcheck warnings, `verify-apk` regressions, stale toolchain pins, a stream JSON decode left in the patched tree | every PR, pushes to `main`, weekly drift | `make check` |
+| 0 | a patch that no longer applies, a pinned library upstream moved, shellcheck warnings, `verify-apk` regressions, stale toolchain pins, a stream JSON decode left in the patched tree | every PR, pushes to `main`, weekly drift | `make check` |
 | 1 | build breaks, `NewApi` calls above API 22 (Android Lint), upstream unit tests | every PR, pushes to `main`, weekly drift | `LINT=1 SKIP_TESTS=0 make build` |
 | 2 | API 22 runtime failures of each patch on an emulator, with no tailnet | PRs to `main`, pushes to `main`, weekly drift | `make build-emu emu-test` |
 | 3 | the same emulator logged in to a real tailnet: tunnel, peers, reboots, network changes | by hand, locally | `make build-emu emu-test-net` |
@@ -30,7 +30,7 @@ and keeps its logs in `.build/emu-test/`.
 | 0011 | 2 | `CONNECT_VPN` before any launch (logged out, no consent) runs `StartVPNWorker` as expedited work in WorkManager's foreground service and posts the "open Tailscale" notification |
 | 0002, 0010, 0013 | 2 | launch with no missing-API error; a default network is picked at startup and published to libtailscale |
 | 0009 | 2 | denying VPN consent shows "VPN permission needed", with no crash |
-| 0010, 0013 | 2 | mobile data off and on moves the default network; a second network's publication to libtailscale is logged and the app survives the call (0013's `getNetworkHandle` substitute) |
+| 0010, 0013 | 2 | mobile data off and on moves the default network; the new one is published to libtailscale without a crash |
 | 0001, 0003 | 2 | `IPNService` runs in the foreground |
 | 0008 | 2 | a reboot while logged out: `BootReceiver` stays disconnected, no tunnel |
 | 0014 | 2-3 | every tier 2-3 check runs on the pinned libraries |
@@ -38,7 +38,7 @@ and keeps its logs in `.build/emu-test/`.
 | 0004 | 3 | sockets are protected (`VpnService.protect(fd=…) -> true`, never `false`); the host pings the emulator and the emulator pings the host |
 | 0005 | 3 | the first `PeersChanged` update, which carries every peer, decodes (the debug build logs it), and the emulator's own address is in its peer list |
 | 0007 | 3 | a node's details show a formatted key expiry (`java.time` at runtime) |
-| 0015 | 3 | pinging the host from its details page shows a reply and draws the chart (Vico 2) without a crash; a screenshot is attempted |
+| 0015 | 3 | pinging the host from its details page shows a reply and draws the chart (Vico 2) without a crash, and saves a screenshot |
 | 0010, 0013 | 3 | mobile data off and on while connected: a new default network, published to libtailscale; the tunnel still works |
 | 0008 | 3 | a reboot while connected brings the tunnel back without opening the app; a disconnect followed by a reboot stays down |
 
@@ -51,14 +51,10 @@ Known gaps:
 - **0007** at tier 2 is static, because its `java.time` calls need a netmap. Tier 3 runs them by
   opening the details of a node whose key expires; tagged nodes, like the emulator, never expire.
 - **0009** relies on a fresh install having no VPN consent, rather than revoking it.
-- **The emulator-to-host ping (0004) is blocked by the test tailnet's policy.** It fails on
-  1.104.5 too; 1.106.4's tier 3 ran with that one check skipped. Let `tag:fireos-ci` reach the
-  host (see "Tier 3" below) to restore it.
 - **No tier opens upstream's `AutomationActivity`** (launcher shortcuts and automation intents,
   new in 1.106). It uses no API above 22; the release checklist does not cover it either.
-- **No tier sends `USE_EXIT_NODE`:** no patch changes its code. Upstream fixed the crash loop
-  an empty one caused in 1.106; checked by hand on the API 22 emulator (STATUS, "Gotcha:
-  poison-pill work items").
+- **No tier sends `USE_EXIT_NODE`:** no patch changes its code (STATUS, "Gotcha: poison-pill
+  work items").
 - **0015's chart is checked for crashes, not looks:** tier 3 saves a screenshot but does not
   compare it. The release checklist covers rendering on the device.
 - **0014 is exercised only on the screens tiers 2-3 open.** Images and most navigation routes

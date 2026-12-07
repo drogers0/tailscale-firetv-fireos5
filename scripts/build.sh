@@ -134,6 +134,28 @@ for p in "${PATCHES[@]}"; do
     die "patch does not apply to $TS_REF: $(basename "$p")"
   fi
 done
+# 0014's library pins set single [versions] lines, so upstream bumping any other library
+# never conflicts. A pinned library upstream moved stops here, listing all of them at once.
+PINS="$PATCHDIR/0014-pin-libraries-api22.pins"
+PINS_NAME="$(basename "$PINS")"
+TOML="$SRC/android/gradle/libs.versions.toml"
+MOVED=()
+while read -r key up pinned rest || [ -n "$key" ]; do   # a last line without a newline counts
+  case "$key" in ''|'#'*) continue ;; esac
+  pinned="${pinned%$'\r'}"
+  [[ $key =~ ^[A-Za-z0-9_-]+$ && $up =~ ^[A-Za-z0-9._-]+$ && $pinned =~ ^[A-Za-z0-9._-]+$ && -z $rest ]] \
+    || die "bad line in $PINS_NAME: $key $up $pinned $rest"
+  line="^$key = \"[^\"]*\"\$"
+  [ "$(grep -cE "$line" "$TOML")" = 1 ] \
+    || die "$TS_REF: no single '$key = \"…\"' line in libs.versions.toml; update $PINS_NAME"
+  cur="$(grep -E "$line" "$TOML")"; cur="${cur#*\"}"; cur="${cur%\"}"
+  [ "$cur" = "$up" ] || MOVED+=("$key $up -> $cur")
+  sed -i.orig -E "s/$line/$key = \"$pinned\"/" "$TOML"
+done < "$PINS"
+rm -f "$TOML.orig"
+[ ${#MOVED[@]} -eq 0 ] || die "$TS_REF moved pinned libraries; recheck them in $PINS_NAME (docs/RELEASING.md):
+$(printf '%s\n' "${MOVED[@]}")"
+info "Applied library pins: $PINS_NAME"
 # 0005's bug class, which NewApi lint cannot see: below API 24, decoding JSON from a
 # stream (decodeFromStream, decodeToSequence) fails on any body over 16 KB. A call site
 # upstream adds must join 0005 before it ships.
@@ -142,7 +164,7 @@ hits="$(cd "$SRC" && grep -rlE 'decode(FromStream|ToSequence) *[<(]' android/src
   || [ $? = 1 ] || die "cannot scan $TS_REF's android/src/main for stream JSON decodes"
 [ -z "$hits" ] || die "stream JSON decode called in ${hits//$'\n'/, }; extend patch 0005"
 if [ "$PATCH_ONLY" = 1 ]; then
-  bold "Patch check passed for $TS_REF (${#PATCHES[@]} patches)"
+  bold "Patch check passed for $TS_REF (${#PATCHES[@]} patches and the library pins)"
   exit 0
 fi
 

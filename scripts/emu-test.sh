@@ -399,8 +399,7 @@ no_crash 0013
 pass "0002 launch without missing-API errors; 0010 0013 default network $(default_net) at startup, published"
 
 # 0009: leaving the intro asks for VPN consent; cancelling it must show the app's dialog.
-# From 1.106 the intro covers the main view until dismissed, and only the main view asks
-# (upstream's release does the same on API 26).
+# From 1.106 the intro covers the main view until dismissed, and only the main view asks.
 tap_text "Get Started"
 wait_for 30 "the VPN consent dialog" focused "com.android.vpndialogs/.ConfirmDialog"
 tap_text Cancel                                   # this dialog ignores the back key

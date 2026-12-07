@@ -1,0 +1,18 @@
+# 0014: libraries pinned to their newest releases that still declare minSdk 21-22
+# (docs/STATUS.md, "0014 and 0015").
+#
+# scripts/build.sh sets each key in android/gradle/libs.versions.toml's [versions] to its
+# pinned value, after the patches. It stops if upstream's value is no longer the one recorded
+# here, so that library's new release gets checked (docs/RELEASING.md).
+#
+# key        upstream    pinned
+navigation   2.10.2      2.9.8
+core         1.19.1      1.17.0
+compose-bom  2026.09.00  2025.11.01
+work         2.12.0      2.10.5
+browser      1.10.0      1.9.0
+lifecycle    2.11.0      2.9.4
+activity     1.13.0      1.11.0
+fragment     1.9.1       1.8.9
+coil         3.6.3       3.4.0
+vico         3.3.1       2.3.6
