@@ -66,10 +66,11 @@ Five extra patches buys two years of security fixes in the layer that carries tr
 cheap rebases as upstream moves. No library rejected minSdk 22, and the native layer
 cross-compiles for API 22 without complaint — upstream's real debt is a handful of API
 guards that rotted once they became dead code at minSdk 26. Device and emulator testing later
-grew the 1.98.8 series to 11.
+grew the 1.98.8 series to 11. From 1.106 some libraries do reject minSdk 22; see STATUS,
+"0014 and 0015".
 
 The repo therefore tracks the current stable release; [STATUS.md](STATUS.md#patches) lists the
-series for it, and a release has needed about a dozen patches.
+series for it, and a release has needed 11 to 14 patches.
 
 ## Device compatibility
 

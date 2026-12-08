@@ -82,7 +82,7 @@ The Make targets are thin wrappers around the scripts:
 
 | Target | Does |
 |---|---|
-| `make check` | shellcheck, `verify-apk` tests, and `scripts/build.sh --patch-only` (toolchain pins match `TS_REF`, the series applies, no stream JSON decode remains; needs only git) |
+| `make check` | shellcheck, `verify-apk` tests, and `scripts/build.sh --patch-only` (toolchain pins match `TS_REF`, the series applies, no pinned library moved, no stream JSON decode remains; needs only git) |
 | `make build` | full build of the armeabi-v7a APK into `dist/` |
 | `make build-emu` | the same for the local emulator ABI (arm64 on arm64 hosts, x86_64 elsewhere), into `.build/dist-emu/` so `dist/` keeps only shippable APKs |
 | `make emu-test` | boots a fresh API 22 emulator (its own AVD, `tsfire-api22`, on port 5584), installs the `build-emu` APK and runs `scripts/emu-test.sh`'s adb smoke checks; installs the emulator and image on first use; logs in `.build/emu-test/` |
@@ -108,18 +108,20 @@ Tunables stay environment variables read by `scripts/build.sh`; `make build TS_R
 
 ### `TS_REF` and the patch series
 
-`patches/*.patch` is one series for `PINNED_REF`. Another ref needs the series rebased
-in the same change. `scripts/build.sh` supports upstream's current build layout only. A ref
-whose toolchain differs from the pins stops at once and prints the pin lines to change. A
-patch that does not apply stops the build, naming the hunk. A weekly workflow proposes bumps
-to `PINNED_REF` as PRs; see [RELEASING.md](RELEASING.md).
+`patches/*.patch` is one series for `PINNED_REF`. Another ref needs the series rebased in the
+same change. `scripts/build.sh` supports upstream's current build layout only. A ref whose
+toolchain differs from the pins stops at once and prints the pin lines to change. A patch that
+does not apply stops the build, naming the hunk, and so does a library pin
+(`patches/0014-pin-libraries-api22.pins`) whose upstream version moved. A weekly workflow
+proposes bumps to `PINNED_REF` as PRs; see [RELEASING.md](RELEASING.md).
 
 ## What it does
 
 1. **Shallow-fetches** the single ref — no history clone. Re-runs reset any prior patches
    so overrides always apply to pristine sources.
 2. **Checks the toolchain pins** against the checkout, then **applies the patch series**,
-   `patches/*.patch` (fatal if there is none), then rejects any stream JSON decode (0005).
+   `patches/*.patch` (fatal if there is none), then sets the library pins (0014), then
+   rejects any stream JSON decode (0005).
    A non-applying patch fails here, before any SDK download; `--patch-only` stops here.
 3. **Preflight** — verifies the pinned JDK and the SDK; refuses to start on the wrong JDK.
 4. **Installs missing SDK packages** via `sdkmanager` (the pinned SDK packages).

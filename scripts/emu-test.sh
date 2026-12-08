@@ -18,7 +18,7 @@
 #                     (make emu-test-net). Then also:
 #   TS_AUTHKEY        EMU_NET=1: the emulator's auth key (tagged, ephemeral; docs/TESTING.md)
 #   TAILSCALE         EMU_NET=1: this host's tailscale CLI, if not `tailscale` on PATH. The
-#                     host must be on the same tailnet: the checks ping the emulator from it.
+#                     host must be on the same tailnet: it and the emulator ping each other.
 #
 # The same script runs locally and in CI. It always creates its own AVD (tsfire-api22,
 # recreated each run so every run starts logged out with no VPN consent; with EMU_NET=1 it
@@ -195,13 +195,17 @@ ui_dump()  {   # /sdcard is not mounted on these images; uiautomator then writes
   x="$(adb exec-out cat "$f")"
   case "$x" in *'</hierarchy>'*) printf '%s\n' "$x" ;; *) return 1 ;; esac
 }
-ui_has()   { ui_dump | grep -F "text=\"$1\"" >/dev/null; }
-tap_text() {   # tap the centre of the first node whose text is one of the arguments
-  local ui t b end=$((SECONDS + 15))
+ui_has()   { ui_dump | grep -F " text=\"$1\"" >/dev/null; }
+ui_match() { ui_dump | grep -E " text=\"$1\"" >/dev/null; }   # ui_match REGEX: a node's whole text
+tap_text() { tap_node text "$@"; }           # tap the first node whose text is one of the arguments
+tap_desc() { tap_node content-desc "$@"; }   # ... whose content description is one of them
+tap_node() {   # tap_node ATTR VALUE...: tap the centre of the first node whose ATTR is one of the values
+  local attr="$1" ui t b end=$((SECONDS + 15))
+  shift
   while :; do   # a window can take focus before its views are laid out
     ui="$(ui_dump | tr '>' '\n')" || true   # an incomplete dump is retried below
     for t in "$@"; do
-      b="$(printf '%s\n' "$ui" | grep -F "text=\"$t\"" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9' ' ')" || true
+      b="$(printf '%s\n' "$ui" | grep -F " $attr=\"$t\"" | grep -oE 'bounds="[^"]*"' | head -1 | tr -c '0-9' ' ')" || true
       if [ -n "$b" ]; then
         # shellcheck disable=SC2086  # split the four bounds numbers
         set -- $b   # x1 y1 x2 y2
@@ -234,13 +238,21 @@ ifaces() {   # netcfg; adb shell exits 0 even on failure (empty output), so requ
 }
 default_net() { app_log | grep -oE 'cachedDefaultNetwork=[0-9]+' | tail -1 | grep -oE '[0-9]+' || true; }
 new_default_net() { local n; n="$(default_net)"; [ -n "$n" ] && [ "$n" != "$1" ]; }
-data_toggle() {  # data_toggle LABEL: mobile data off and on; sets old and waits for a new default network
+published_since_lost() {   # published_since_lost NET: publications to libtailscale after NET was lost
+  # A lost network publishes an empty iface= and is not counted.
+  app_log | awk -v id="$1" 'f; $0 ~ ("onLost: network " id "([^0-9]|$)") { f = 1 }' | grep -cE 'updated network config for iface=[a-z0-9]+' || true
+}
+republished() { [ "$(published_since_lost "$1")" -gt 0 ]; }
+data_toggle() {  # data_toggle LABEL: mobile data off and on; sets old, waits for a new default network and its publication to libtailscale (0013)
   old="$(default_net)"
   [ -n "$old" ] || die "$1: no default network logged before the data toggle"
   adb shell svc data disable
-  wait_log "network $old lost" "onLost: network $old"
+  wait_log "network $old lost" "onLost: network $old([^0-9]|\$)"
   adb shell svc data enable
   wait_for 60 "$1 a new default network" new_default_net "$old"
+  wait_for 30 "$1 the new network published to libtailscale" republished "$old"
+  sleep 2         # the publication is logged just before the call that passes the handle
+  no_crash "$1"
 }
 
 # Tier 3 (EMU_NET=1).
@@ -289,7 +301,7 @@ scroll_to() {  # scroll_to SECONDS REGEX: from the top of the list, scroll down 
   prev=
   while [ "$SECONDS" -lt "$end" ]; do             # down, 60% of the list's height per drag
     ui="$(ui_dump)" || { sleep 1; continue; }
-    printf '%s' "$ui" | grep -E "text=\"($2)\"" >/dev/null && return 0
+    printf '%s' "$ui" | grep -E " text=\"($2)\"" >/dev/null && return 0
     [ "$ui" != "$prev" ] || return 1              # unchanged after a drag: the end of the list
     prev="$ui"
     read -r x t b < <(printf '%s' "$ui" | list_box) || return 1
@@ -377,13 +389,26 @@ wait_log "0011 StartVPNWorker to run" "Worker result FAILURE for Work .*StartVPN
 wait_for 10 "0011 the 'open Tailscale' notification" notified
 pass "0011 CONNECT_VPN without consent posts the notification; expedited worker ran in the foreground service"
 
-# 0002 + 0010: launch; the network callback must pick a default network at startup.
+# 0002 + 0010 + 0013: launch; the network callback must pick a default network at startup and
+# publish it to libtailscale, the first call that passes a network handle.
 adb shell am start -n "$PKG/.MainActivity" >/dev/null   # no -W: it never returns if launch crashes
 wait_log "0010 initial default network" "onAvailable: cachedDefaultNetwork=[0-9]+ iface=[a-z0-9]+"
-pass "0002 launch without missing-API errors; 0010 default network $(default_net) at startup"
+wait_log "0013 initial network published" "updated network config for iface=[a-z0-9]+"
+sleep 2                                           # logged just before the call that passes the handle
+no_crash 0013
+pass "0002 launch without missing-API errors; 0010 0013 default network $(default_net) at startup, published"
 
-# 0009: the first launch asks for VPN consent; cancelling it must show the app's dialog.
-wait_for 30 "the VPN consent dialog" focused "com.android.vpndialogs/.ConfirmDialog"
+# 0009: the main view asks for VPN consent; cancelling it must show the app's dialog.
+# From 1.106 the intro opens over the main view, and either can win the race at first
+# launch: the main view asks as it composes, or only once "Get Started" returns to it.
+consent_shown() { focused "com.android.vpndialogs/.ConfirmDialog"; }
+consent_or_intro() { consent_shown || ui_has "Get Started"; }
+wait_for 30 "the VPN consent dialog or the intro" consent_or_intro
+sleep 2                                           # let a request already under way show its dialog
+if ! consent_shown; then
+  tap_text "Get Started"
+  wait_for 30 "the VPN consent dialog" consent_shown
+fi
 tap_text Cancel                                   # this dialog ignores the back key
 wait_log "0009 consent denial handled" "VpnPermission: Permission was denied by the user"
 wait_for 15 "0009 'VPN permission needed' dialog" ui_has "VPN permission needed"
@@ -392,12 +417,12 @@ tap_text Cancel
 
 # 0010: losing the network and getting a new one must move the default network.
 data_toggle 0010
-pass "0010 data off/on: default network $old -> $(default_net)"
+pass "0010 0013 data off/on: default network $old -> $(default_net), published"
 
 # 0001 + 0003: grant consent through appops (what the dialog's OK does), then start the
 # login flow, which runs IPNService as a foreground service with its notification.
 adb shell appops set "$PKG" ACTIVATE_VPN allow
-tap_text "Get Started" "Connect"
+tap_text Connect "Get Started"                    # the intro is still up if consent came first
 wait_for 30 "0001/0003 IPNService in the foreground" ipn_foreground
 no_crash "0001/0003"        # a crash right after the service went foreground
 pass "0001 0003 IPNService is foreground"
@@ -414,7 +439,7 @@ log > "$OUT/logcat-boot$BOOT.txt"
 
 # ---- 5. tier 3: a real tailnet (EMU_NET=1) -----------------------------------
 if [ "$NET" = 1 ]; then
-  info "Tier 3: logging in (host $HOST_IP)"
+  info "Tier 3: logging in"
   # The AuthKey app restriction, as an MDM would set it. API 22 keeps restrictions in this file
   # and re-reads it on every query; only root can write it.
   RES="/data/system/users/0/res_$PKG.xml"
@@ -448,7 +473,7 @@ if [ "$NET" = 1 ]; then
   printf '%s\n' "$al" | grep -E 'VpnService\.protect\(fd=[0-9]+\) -> true' >/dev/null || die "0004: no protected socket"
   printf '%s\n' "$al" | grep -E 'VpnService\.protect\(fd=[0-9]+\) -> false' >/dev/null && die "0004: protect() failed"
   wait_for 60 "host -> emulator over the tailnet" reachable "$EMU_IP"
-  emu_reaches "$HOST_IP" || die "emulator cannot reach the host $HOST_IP over the tailnet"
+  emu_reaches "$HOST_IP" || die "0004: the emulator cannot reach this host over the tailnet"
   no_crash 0004
   pass "0004 sockets protected; tunnel traffic both ways"
 
@@ -468,11 +493,24 @@ if [ "$NET" = 1 ]; then
   pass "0007 java.time at runtime: key expiry of $T0007_WHO formatted"
   adb shell input keyevent KEYCODE_BACK
 
+  # 0015: the ping view draws its chart with Vico 2 once a reply arrives. A disco ping, which
+  # upstream's view sends, needs no ACL, so the host answers.
+  wait_for 40 "0015 the host in the peer list" scroll_to 15 "${HOST_IP//./\\.}"
+  tap_text "$HOST_IP"
+  tap_desc "Ping device"
+  wait_for 40 "0015 a ping reply" ui_match '[0-9]+(\.[0-9])? ms'
+  sleep 3                                         # a few more replies and redraws
+  adb exec-out screencap -p > "$OUT/ping.png" && [ -s "$OUT/ping.png" ] || info "0015: screenshot failed"
+  no_crash 0015
+  pass "0015 ping reply shown; chart composed without a crash (screenshot: $OUT/ping.png)"
+  adb shell input keyevent KEYCODE_BACK           # the ping sheet
+  adb shell input keyevent KEYCODE_BACK           # the details page
+
   # 0010: a network change while connected; the tunnel must follow the new network.
   data_toggle 0010
   wait_for 60 "host -> emulator after the network change" reachable "$EMU_IP"
   tun_up || die "0010: the tunnel is gone after the network change (or netcfg failed)"
-  pass "0010 network change while connected: $old -> $(default_net), tunnel kept"
+  pass "0010 0013 network change while connected: $old -> $(default_net), published, tunnel kept"
 
   # 0008: reboot while connected. BootReceiver restarts the VPN without the app being opened.
   reboot_app "0008 connected"

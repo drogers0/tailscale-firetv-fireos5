@@ -23,7 +23,7 @@ NAME="$(basename "$APK")"
 REPO="${GITHUB_REPOSITORY:-$(cd "$REPO_ROOT" && gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
 [ -n "$REPO" ] || die "cannot tell the GitHub repository; set GITHUB_REPOSITORY=<owner>/<repo>"
 REPO_URL="${GITHUB_SERVER_URL:-https://github.com}/$REPO"
-PATCHES="$(for p in "$REPO_ROOT"/patches/*.patch; do printf -- '- <code>%s</code>\n' "$(basename "$p" .patch)"; done)"
+PATCHES="$(for p in "$REPO_ROOT"/patches/[0-9]*; do n="$(basename "$p")"; printf -- '- <code>%s</code>\n' "${n%.*}"; done)"
 
 # <code> rather than backticks, so the heredoc needs no escaping.
 cat <<EOF

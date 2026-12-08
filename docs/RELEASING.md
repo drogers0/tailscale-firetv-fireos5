@@ -69,9 +69,31 @@ The failing run's log names the cause. Tier 0 stops at the first of these:
   `NAME=value` lines.
 - `patch does not apply to <ref>: <patch>` — rebase that patch (BUILD.md, "`TS_REF` and the
   patch series").
+- `<ref> moved pinned libraries` — see 0014 below.
 - `stream JSON decode called in …` — extend 0005.
 
 In tier 1 or 2, fix the build, lint or emulator failure.
+
+Upstream's library versions cause failures of their own (STATUS, "0014 and 0015"):
+
+- Tier 0, `<ref> moved pinned libraries; recheck them in 0014-pin-libraries-api22.pins`:
+  upstream bumped a library 0014 pins. If the new release declares minSdk ≤ 22, delete its
+  line; otherwise record the new version in the `upstream` column.
+  `unzip -p <aar> AndroidManifest.xml` shows an AAR's `minSdkVersion`.
+- Tier 0, `patch does not apply to <ref>: 0015-ping-chart-vico2-api22.patch`: upstream changed
+  `PingView.kt`. Rebase 0015 and port the change to Vico 2's API.
+- Tier 1, `Manifest merger failed : uses-sdk:minSdkVersion 22 cannot be smaller than version N
+  declared in library [X]`: a new or bumped library needs API 23+. Pin it in 0014 to its
+  newest release that declares minSdk ≤ 22. If X is already pinned, another dependency pulled
+  it past the pin; `./gradlew dependencies --configuration debugRuntimeClasspath` in the
+  checkout's `android` directory shows which. The `.pins` file sets only `[versions]` keys, so
+  pinning that dependency, or a library declared without one, takes a patch (for example, a
+  dependency constraint).
+- Tier 1, `Unresolved reference`: upstream uses an API that only a newer release of a pinned
+  library has. Port that code to the pinned release, as 0015 does for the ping chart.
+
+Nothing reports a pinned library gaining a newer release that still declares minSdk ≤ 22;
+check the pins for one on each bump.
 
 If the issue says resolving the upstream release failed, no tier ran. The `resolve` job's log
 names the cause: an upstream tag in an unexpected format, no `PINNED_REF=` line in
