@@ -26,7 +26,7 @@ TS_REPO="https://github.com/tailscale/tailscale-android.git"
 # The upstream release the patch series in patches/ is for. upstream-drift.yml's bump PRs
 # rewrite this line, and release.yml checks a release tag against it. TS_REF overrides it
 # for one build.
-PINNED_REF=1.106.4-t88274021a-g546ee14c9
+PINNED_REF=1.106.5-t051131ddb-ga2299de8f
 TS_REF="${TS_REF:-$PINNED_REF}"
 # Toolchain. Each pin except CMDLINE_TOOLS must equal what TS_REF declares; the build
 # checks that right after the checkout. CI keys its SDK cache on the four SDK package
